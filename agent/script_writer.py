@@ -41,7 +41,7 @@ PROMPT = """Сен YouTube-қа арналған видео сценарийін
 
 WORDS_PER_SECOND = 2.0  # диктордың орташа сөйлеу жылдамдығы
 LONG_THRESHOLD = 600    # 10 минуттан ұзын видео тараулап жазылады
-CHAPTER_SECONDS = 300   # бір тарау ≈ 5 минут
+CHAPTER_SECONDS = 600   # бір тарау ≈ 10 минут (тегін Gemini-ге сұраныс аз болсын)
 LONG_SCENE_SECONDS = 15 # ұзын видеода бір сахна ≈ 15 секунд
 
 OUTLINE_PROMPT = """Сен YouTube-қа арналған ұзын деректі видеоның сценаристісің.
@@ -73,7 +73,7 @@ CHAPTER_PROMPT = """Сен YouTube-қа арналған ұзын деректі
 Қазір {n}-тарауды жаз: «{chapter_title}» — {chapter_summary}
 {position}
 Талаптар:
-- Тараудың диктор мәтіні барлығы {words} сөз шамасында (≈5 минут), {scenes} сахнаға бөлінсін.
+- Тараудың диктор мәтіні барлығы {words} сөз шамасында (≈{chapter_minutes} минут), {scenes} сахнаға бөлінсін.
 - Әр сахнаның мәтіні 2–4 сөйлем, ауызша айтуға ыңғайлы, табиғи {lang_name} тілінде (калькасыз).
 - Басқа тараулардың мазмұнын қайталама. Фактілерді ойдан шығарма.
 - Әр сахнаға стоктан бейне іздеуге арналған ҚЫСҚА АҒЫЛШЫНША сұраныс бер (2–4 сөз), әр сахнада әртүрлі.
@@ -104,42 +104,69 @@ def write_script(topic: str, lang: str = "kk", fmt: str = "shorts",
     return parse_script(_ask(prompt))
 
 
-GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"]
+GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
 RETRY_CODES = {429, 500, 502, 503, 504}
+WAITS = [0, 20, 60, 120]      # бір модельге қайталау аралықтары (секунд)
+MIN_INTERVAL = 8              # тегін кілттің минуттық лимитіне сыю үшін сұраныстар арасы
+_last_call = 0.0
+
+
+def _retry_delay(r: requests.Response) -> int:
+    """429 жауабындағы «retryDelay» (мыс. "34s") — Google қанша күт десе, сонша күтеміз."""
+    m = re.search(r'"retryDelay":\s*"(\d+)', r.text or "")
+    return int(m.group(1)) + 2 if m else 0
 
 
 def _gemini(prompt: str) -> str:
-    """Gemini-ді шақыру. Сервер бос болмаса, күтіп қайталайды, сосын басқа модельге ауысады."""
+    """Gemini-ді шақыру. Лимит/бос емес болса күтіп қайталайды, сосын басқа модельге ауысады."""
+    global _last_call
     models = [settings.gemini_model] + [m for m in GEMINI_FALLBACKS if m != settings.gemini_model]
     last_error = ""
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        for attempt, wait in enumerate([0, 10, 30]):
-            if wait:
-                print(f"  … {model} бос емес, {wait} с күтеміз ({attempt + 1}/3)")
-                time.sleep(wait)
-            try:
-                r = requests.post(
-                    url,
-                    headers={"x-goog-api-key": settings.gemini_api_key},
-                    json={
-                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                        "generationConfig": {"responseMimeType": "application/json"},
-                    },
-                    timeout=180,
-                )
-            except requests.RequestException as e:
-                last_error = str(e)
-                continue
-            if r.status_code == 200:
-                parts = r.json()["candidates"][0]["content"]["parts"]
-                return "".join(p.get("text", "") for p in parts if not p.get("thought"))
-            last_error = f"{model} {r.status_code}: {r.text[:300]}"
-            if r.status_code == 404:
-                break  # бұл модель жоқ — келесісіне өтеміз
-            if r.status_code not in RETRY_CODES:
-                raise RuntimeError(f"Gemini қатесі {last_error}")
-        print(f"  ! {model} жауап бермеді, келесі модельге ауысамыз")
+    for round_no in range(2):  # барлық модель жауап бермесе — 3 минут күтіп, тағы бір айналым
+        if round_no:
+            print("  … барлық модель бос емес, 3 минут күтіп, қайта көреміз")
+            time.sleep(180)
+        for model in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            extra = 0
+            for attempt, wait in enumerate(WAITS):
+                wait = max(wait, extra) if attempt else 0
+                if wait:
+                    print(f"  … {model}: {last_error[:40]} — {wait} с күтеміз ({attempt + 1}/{len(WAITS)})")
+                    time.sleep(wait)
+                gap = MIN_INTERVAL - (time.time() - _last_call)
+                if gap > 0:
+                    time.sleep(gap)
+                _last_call = time.time()
+                try:
+                    r = requests.post(
+                        url,
+                        headers={"x-goog-api-key": settings.gemini_api_key},
+                        json={
+                            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                            "generationConfig": {"responseMimeType": "application/json"},
+                        },
+                        timeout=300,
+                    )
+                except requests.RequestException as e:
+                    last_error = f"желі қатесі {e}"
+                    continue
+                if r.status_code == 200:
+                    try:
+                        parts = r.json()["candidates"][0]["content"]["parts"]
+                        return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                    except (KeyError, IndexError, ValueError):
+                        last_error = f"{model} бос жауап: {r.text[:200]}"
+                        continue
+                last_error = f"{model} {r.status_code}"
+                if r.status_code in (400, 404):
+                    print(f"  ! {model} қолжетімсіз ({r.status_code}), келесі модельге өтеміз")
+                    break
+                if r.status_code not in RETRY_CODES:
+                    raise RuntimeError(f"Gemini қатесі {model} {r.status_code}: {r.text[:300]}")
+                extra = _retry_delay(r)
+            else:
+                print(f"  ! {model} жауап бермеді, келесі модельге ауысамыз")
     raise RuntimeError(f"Gemini қазір қолжетімсіз, кейінірек қайталаңыз. Соңғы қате: {last_error}")
 
 
@@ -190,6 +217,7 @@ def _write_long(topic: str, lang: str, fmt_desc: str, duration: int) -> dict:
             title=plan.get("title", topic), lang_name=lang_name, outline=outline, n=i + 1,
             chapter_title=ch.get("title", ""), chapter_summary=ch.get("summary", ""),
             position=position, words=round(per_chapter * WORDS_PER_SECOND),
+            chapter_minutes=round(per_chapter / 60),
             scenes=max(4, round(per_chapter / LONG_SCENE_SECONDS)), previous=previous)))
         scenes_all.extend(dict(sc, chapter=i) for sc in data.get("scenes", []) if sc.get("text"))
 
