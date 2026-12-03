@@ -11,6 +11,11 @@ on:
         type: choice
         options: [shorts, long]
         default: shorts
+      duration:
+        description: "Ұзақтығы (секунд). Shorts: 60-қа дейін"
+        type: choice
+        options: ["30", "45", "60", "90", "180", "300", "600"]
+        default: "45"
       lang:
         description: "Тіл"
         type: choice
@@ -64,7 +69,7 @@ jobs:
           PYTHONUNBUFFERED: "1"
           TOPIC: ${{ inputs.topic }}
         run: |
-          ARGS=(--format "${{ inputs.format }}" --lang "${{ inputs.lang }}" --privacy "${{ inputs.privacy }}")
+          ARGS=(--duration "${{ inputs.duration }}" --format "${{ inputs.format }}" --lang "${{ inputs.lang }}" --privacy "${{ inputs.privacy }}")
           if [ "${{ inputs.upload }}" = "true" ]; then ARGS+=(--upload); fi
           set -o pipefail
           python main.py "$TOPIC" "${ARGS[@]}" 2>&1 | tee run.log
@@ -102,7 +107,7 @@ jobs:
             echo "### $ICON — run #${{ github.run_number }}"
             echo
             echo "**Тақырып:** $TOPIC"
-            echo "**Формат:** ${{ inputs.format }}, **тіл:** ${{ inputs.lang }}, **жүктеу:** ${{ inputs.upload }}"
+            echo "**Формат:** ${{ inputs.format }}, **ұзақтығы:** ${{ inputs.duration }} с, **тіл:** ${{ inputs.lang }}, **жүктеу:** ${{ inputs.upload }}"
             echo
             echo "Видеоны жүктеп алу (Artifacts): $RUN_URL"
             echo
