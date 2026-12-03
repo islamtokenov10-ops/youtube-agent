@@ -72,3 +72,18 @@ def upload(video: Path, title: str, description: str, tags: list[str],
         if status:
             print(f"  жүктелуде: {int(status.progress() * 100)}%")
     return f"https://youtu.be/{response['id']}"
+
+
+def set_thumbnail(video_url: str, image: Path) -> bool:
+    """Обложканы орнату. Арна расталмаған болса YouTube рұқсат бермейді — видео бәрібір жүктеледі."""
+    video_id = video_url.rstrip("/").split("/")[-1]
+    try:
+        youtube = build("youtube", "v3", credentials=_credentials())
+        youtube.thumbnails().set(
+            videoId=video_id, media_body=MediaFileUpload(str(image), mimetype="image/jpeg"),
+        ).execute()
+        return True
+    except Exception as e:  # noqa: BLE001 — обложка қатесі видеоны тоқтатпауы керек
+        print(f"  ! Обложка қойылмады: {e}")
+        print("    Арнаны растаңыз: https://www.youtube.com/verify")
+        return False
