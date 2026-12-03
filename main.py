@@ -27,6 +27,7 @@ def main() -> None:
     p.add_argument("--lang", default="kk", choices=["kk", "ru", "en"])
     p.add_argument("--format", default="shorts", choices=list(FORMATS))
     p.add_argument("--scenes", type=int, help="сахна саны")
+    p.add_argument("--duration", type=int, help="видео ұзақтығы, секундпен (мыс. 60)")
     p.add_argument("--upload", action="store_true", help="YouTube-қа жүктеу")
     p.add_argument("--privacy", default="private", choices=["private", "unlisted", "public"])
     args = p.parse_args()
@@ -43,7 +44,7 @@ def main() -> None:
     else:
         from agent.script_writer import write_script
         print(f"✍️  Сценарий жазылуда: {args.topic}")
-        script = write_script(args.topic, args.lang, args.format, args.scenes)
+        script = write_script(args.topic, args.lang, args.format, args.scenes, args.duration)
         workdir = settings.output_dir / f"{time.strftime('%Y%m%d-%H%M')}-{slugify(args.topic)}"
         workdir.mkdir(parents=True, exist_ok=True)
         (workdir / "script.json").write_text(

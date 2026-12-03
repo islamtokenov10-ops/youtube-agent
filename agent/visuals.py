@@ -31,7 +31,7 @@ def _pixabay(query: str, out_path: Path, size: tuple[int, int], used: set) -> Pa
         r.raise_for_status()
         for hit in r.json().get("hits", []):
             vid = f"pixabay-{hit['id']}"
-            if vid in used:
+            if vid in used or _is_green_screen(hit.get("tags", "")):
                 continue
             files = hit.get("videos", {})
             file = next((files[k] for k in ("large", "medium", "small")
@@ -44,6 +44,15 @@ def _pixabay(query: str, out_path: Path, size: tuple[int, int], used: set) -> Pa
     except requests.RequestException as e:
         print(f"  ! Pixabay қатесі ({query}): {e}")
     return None
+
+
+BAD_TAGS = ("green screen", "greenscreen", "chroma", "subscribe", "comment", "like button")
+
+
+def _is_green_screen(tags: str) -> bool:
+    """Жасыл фон, «subscribe/comment» батырмалары сияқты дайын шаблон клиптері."""
+    tags = tags.lower()
+    return any(t in tags for t in BAD_TAGS)
 
 
 def _pexels(query: str, out_path: Path, size: tuple[int, int], used: set) -> Path | None:

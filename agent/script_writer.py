@@ -17,14 +17,15 @@ PROMPT = """Сен YouTube-қа арналған видео сценарийін
 Тақырып: {topic}
 Тіл: {lang_name} тілі
 Формат: {fmt_desc}
+Ұзақтығы: шамамен {duration_desc} (диктор мәтіні барлығы {words} сөз шамасында)
 Сахна саны: {scenes} шамасында
 
 Талаптар:
 - Бірінші сахна — көрерменді алғашқы 3 секундта ұстап қалатын мықты «hook».
 - Сөйлемдер қысқа, ауызша айтуға ыңғайлы, табиғи {lang_name} тілінде (калькасыз).
-- Әр сахнаның мәтіні 1–3 сөйлем.
+- Әр сахнаның мәтіні 1–3 сөйлем. Мәтіннің жалпы көлемі көрсетілген ұзақтыққа сай болсын — қысқартпа да, созба да.
 - Соңғы сахна — жазылуға / пікір қалдыруға шақыру.
-- Әр сахнаға Pexels-тен бейне іздеуге арналған ҚЫСҚА АҒЫЛШЫНША сұраныс бер (2–4 сөз).
+- Әр сахнаға стоктан бейне іздеуге арналған ҚЫСҚА АҒЫЛШЫНША сұраныс бер (2–4 сөз).
 - Фактілерді ойдан шығарма.
 
 Тек JSON қайтар, басқа мәтінсіз:
@@ -38,19 +39,25 @@ PROMPT = """Сен YouTube-қа арналған видео сценарийін
 }}"""
 
 
-def write_script(topic: str, lang: str = "kk", fmt: str = "shorts", scenes: int | None = None) -> dict:
+WORDS_PER_SECOND = 2.0  # диктордың орташа сөйлеу жылдамдығы
+
+
+def write_script(topic: str, lang: str = "kk", fmt: str = "shorts",
+                 scenes: int | None = None, duration: int | None = None) -> dict:
+    """duration — видеоның қалаған ұзақтығы, секундпен."""
     if not (settings.gemini_api_key or settings.anthropic_api_key):
         raise RuntimeError("GEMINI_API_KEY немесе ANTHROPIC_API_KEY көрсетілмеген")
 
-    scenes = scenes or (6 if fmt == "shorts" else 14)
-    fmt_desc = (
-        "YouTube Shorts, 9:16, ұзақтығы 40–55 секунд"
-        if fmt == "shorts"
-        else "кәдімгі YouTube видео, 16:9, ұзақтығы 3–5 минут"
-    )
+    duration = duration or (45 if fmt == "shorts" else 240)
+    scenes = scenes or max(4, round(duration / 8))
+    fmt_desc = ("YouTube Shorts, тік видео 9:16" if fmt == "shorts"
+                else "кәдімгі YouTube видео, көлденең 16:9")
+    duration_desc = (f"{duration} секунд" if duration < 90
+                     else f"{duration // 60} минут {duration % 60} секунд".replace(" 0 секунд", ""))
 
     prompt = PROMPT.format(topic=topic, lang_name=LANG_NAMES.get(lang, lang),
-                           fmt_desc=fmt_desc, scenes=scenes)
+                           fmt_desc=fmt_desc, scenes=scenes, duration_desc=duration_desc,
+                           words=round(duration * WORDS_PER_SECOND))
     text = _gemini(prompt) if settings.gemini_api_key else _claude(prompt)
     return parse_script(text)
 
