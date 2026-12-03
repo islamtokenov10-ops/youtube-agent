@@ -126,7 +126,9 @@ def build_video(scenes: list[dict], size, out_path: Path, workdir: Path) -> Path
                 "-map", "[v]", "-map", "[a]"]
     else:
         cmd += ["-vf", sub_filter]
-    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+    total = sum(sc["duration"] for sc in scenes)
+    crf = "20" if total < 600 else "24"  # 10 минуттан ұзын видео — файлы жеңілірек
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf,
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "final.mp4"]
     _run(cmd, cwd=workdir)
 

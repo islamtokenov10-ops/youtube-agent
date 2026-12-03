@@ -35,6 +35,11 @@ def main() -> None:
     if not args.topic and not args.script:
         p.error("тақырып немесе --script керек")
 
+    if args.duration and args.duration > 180 and args.format == "shorts":
+        print("ℹ️  3 минуттан ұзын видео Shorts бола алмайды — формат long-қа ауыстырылды")
+        args.format = "long"
+    if args.duration and args.duration > 600:
+        settings.light_clips = True
     size = FORMATS[args.format]
 
     # 1. Сценарий
@@ -61,13 +66,21 @@ def main() -> None:
     for i, sc in enumerate(script["scenes"]):
         audio = synthesize(sc["text"], workdir / "audio" / f"{i:02d}.mp3", args.lang)
         clip = fetch_clip(sc.get("visual", ""), workdir / "clips" / f"{i:02d}.mp4", size, used)
-        scenes.append({"text": sc["text"], "audio": audio, "clip": clip})
+        scenes.append({"text": sc["text"], "audio": audio, "clip": clip,
+                       "chapter": sc.get("chapter")})
 
     # 4. Видео
     from agent.video import build_video
     print("🎬 Видео құрастырылуда")
     video = build_video(scenes, size, workdir / "video.mp4", workdir / "build")
     print(f"✅ Видео дайын: {video}")
+
+    # Ұзын видеоға YouTube тарауларын (уақыт белгілерін) сипаттамаға қосу
+    chapters_text = youtube_chapters(scenes, script.get("chapters") or [])
+    if chapters_text:
+        script["description"] = f"{script['description']}\n\n{chapters_text}"
+        (workdir / "script.json").write_text(
+            json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # 5. YouTube
     if args.upload:
@@ -80,6 +93,24 @@ def main() -> None:
 
     _summary(f"### 🎬 {script['title']}\n\n" + "\n\n".join(
         f"{i + 1}. {s['text']}" for i, s in enumerate(script["scenes"])) + "\n")
+
+
+def youtube_chapters(scenes: list[dict], titles: list[str]) -> str:
+    """YouTube тараулары: «0:00 Атауы» жолдары (кемінде 3 тарау керек)."""
+    if len(titles) < 3:
+        return ""
+    lines, t, seen = [], 0.0, set()
+    for sc in scenes:
+        ch = sc.get("chapter")
+        if ch is not None and ch not in seen and ch < len(titles):
+            seen.add(ch)
+            start = 0 if not lines else int(t)
+            h, rem = divmod(start, 3600)
+            m, sec = divmod(rem, 60)
+            stamp = f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+            lines.append(f"{stamp} {titles[ch]}")
+        t += sc.get("duration", 0)
+    return "Тараулар:\n" + "\n".join(lines) if len(lines) >= 3 else ""
 
 
 def _summary(text: str) -> None:
