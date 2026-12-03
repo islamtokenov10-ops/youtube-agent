@@ -165,6 +165,10 @@ def _gemini(prompt: str) -> str:
                 if r.status_code not in RETRY_CODES:
                     raise RuntimeError(f"Gemini қатесі {model} {r.status_code}: {r.text[:300]}")
                 extra = _retry_delay(r)
+                if extra > 180:
+                    # Күндік лимит таусылды (Google сағаттап күт дейді) — күтпей, келесі модельге
+                    print(f"  ! {model}: бүгінгі тегін лимит таусылды, келесі модельге өтеміз")
+                    break
             else:
                 print(f"  ! {model} жауап бермеді, келесі модельге ауысамыз")
     raise RuntimeError(f"Gemini қазір қолжетімсіз, кейінірек қайталаңыз. Соңғы қате: {last_error}")
