@@ -41,6 +41,8 @@ def main() -> None:
     if args.duration and args.duration > 600:
         settings.light_clips = True
     size = FORMATS[args.format]
+    if args.format == "long" and args.duration and args.duration > 600:
+        size = (1280, 720)  # ұзын видео 720p — 2 есе жылдам жасалады
 
     # 1. Сценарий
     if args.script:
@@ -60,14 +62,30 @@ def main() -> None:
     from agent.tts import synthesize
     from agent.visuals import fetch_clip
 
-    used: set[int] = set()
-    scenes = []
-    print("🎙️  Дауыс пен бейнелер дайындалуда")
-    for i, sc in enumerate(script["scenes"]):
-        audio = synthesize(sc["text"], workdir / "audio" / f"{i:02d}.mp3", args.lang)
-        clip = fetch_clip(sc.get("visual", ""), workdir / "clips" / f"{i:02d}.mp4", size, used)
-        scenes.append({"text": sc["text"], "audio": audio, "clip": clip,
-                       "chapter": sc.get("chapter")})
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    used: set = set()
+    lock = threading.Lock()
+    print(f"🎙️  Дауыс пен бейнелер дайындалуда ({len(script['scenes'])} сахна)")
+
+    def prepare(i):
+        sc = script["scenes"][i]
+        for attempt in range(3):
+            try:
+                audio = synthesize(sc["text"], workdir / "audio" / f"{i:03d}.mp3", args.lang)
+                break
+            except Exception as e:  # noqa: BLE001 — желі үзілсе қайталаймыз
+                if attempt == 2:
+                    raise
+                print(f"  ! дауыс қатесі ({e}), қайталаймыз")
+                time.sleep(5)
+        with lock:  # Pixabay лимиті мен «used» тізімі үшін клиптерді кезекпен іздейміз
+            clip = fetch_clip(sc.get("visual", ""), workdir / "clips" / f"{i:03d}.mp4", size, used)
+        return {"text": sc["text"], "audio": audio, "clip": clip, "chapter": sc.get("chapter")}
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        scenes = list(ex.map(prepare, range(len(script["scenes"]))))
 
     # 4. Видео
     from agent.video import build_video

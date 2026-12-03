@@ -27,24 +27,30 @@ def probe_duration(path: Path) -> float:
     return float(json.loads(out)["format"]["duration"])
 
 
-def _scene_clip(i: int, audio: Path, clip: Path | None, size, out: Path) -> float:
+def _scene_clip(i: int, sc: dict, size, out: Path, preset: str, crf: str) -> float:
+    """Бір сахна: бейне + дауыс + осы сахнаның субтитрі — бір рет кодтаумен."""
     w, h = size
+    audio, clip = Path(sc["audio"]), sc.get("clip")
     dur = probe_duration(audio) + 0.3
+    ass = out.with_suffix(".ass")
+    write_ass([dict(sc, duration=dur)], size, ass)
+    sub = f"ass={ass.name}" + (f":fontsdir={settings.fonts_dir}" if settings.fonts_dir else "")
     vf = (f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
-          f"setsar=1,fps={FPS},eq=brightness=-0.06:saturation=1.1,format=yuv420p")
+          f"setsar=1,fps={FPS},eq=brightness=-0.06:saturation=1.1,{sub},format=yuv420p")
     if clip:
         vin = ["-stream_loop", "-1", "-i", str(clip)]
     else:
         c0, c1 = GRADIENTS[i % len(GRADIENTS)]
         vin = ["-f", "lavfi", "-i",
                f"gradients=s={w}x{h}:c0={c0}:c1={c1}:x0=0:y0=0:x1={w}:y1={h}:speed=0.015:r={FPS}"]
+    vin = [str(Path(x).resolve()) if x.endswith((".mp4", ".mov")) else x for x in vin]
     _run([
-        "ffmpeg", "-y", *vin, "-i", str(audio),
+        "ffmpeg", "-y", *vin, "-i", str(audio.resolve()),
         "-filter:v", vf, "-filter:a", "apad,aresample=48000",
         "-map", "0:v", "-map", "1:a", "-t", f"{dur:.3f}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
-        "-c:a", "aac", "-b:a", "192k", "-ac", "2", str(out),
-    ])
+        "-c:v", "libx264", "-preset", preset, "-crf", crf, "-threads", "2",
+        "-c:a", "aac", "-b:a", "160k", "-ac", "2", out.name,
+    ], cwd=out.parent)
     return dur
 
 
@@ -100,37 +106,43 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 # ---------- жинау ----------
 
 def build_video(scenes: list[dict], size, out_path: Path, workdir: Path) -> Path:
-    """scenes: [{text, audio: Path, clip: Path|None}] → дайын mp4."""
+    """scenes: [{text, audio: Path, clip: Path|None}] → дайын mp4.
+
+    Әр сахна субтитрімен бірге бір рет кодталады (параллель), сосын қайта кодтаусыз
+    біріктіріледі. Ұзын видеода бұл бұрынғыдан 2–3 есе жылдам.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
     workdir.mkdir(parents=True, exist_ok=True)
-    parts = []
-    for i, sc in enumerate(scenes):
-        part = workdir / f"part_{i:02d}.mp4"
-        print(f"  • сахна {i + 1}/{len(scenes)}")
-        sc["duration"] = _scene_clip(i, Path(sc["audio"]), sc.get("clip"), size, part)
-        parts.append(part)
+    long_video = len(scenes) > 40
+    preset, crf = ("superfast", "23") if long_video else ("veryfast", "21")
+    parts = [workdir / f"part_{i:03d}.mp4" for i in range(len(scenes))]
+    done = 0
+
+    def job(i):
+        nonlocal done
+        scenes[i]["duration"] = _scene_clip(i, scenes[i], size, parts[i], preset, crf)
+        done += 1
+        if done % 10 == 0 or done == len(scenes):
+            print(f"  • сахналар: {done}/{len(scenes)}", flush=True)
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        list(ex.map(job, range(len(scenes))))
 
     (workdir / "parts.txt").write_text("".join(f"file '{p.name}'\n" for p in parts))
     _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "parts.txt",
           "-c", "copy", "joined.mp4"], cwd=workdir)
 
-    write_ass(scenes, size, workdir / "subs.ass")
-    sub_filter = "ass=subs.ass" + (f":fontsdir={settings.fonts_dir}" if settings.fonts_dir else "")
-
-    cmd = ["ffmpeg", "-y", "-i", "joined.mp4"]
     music = Path(settings.music_file) if settings.music_file else None
     if music and music.exists():
-        cmd += ["-stream_loop", "-1", "-i", str(music.resolve()),
-                "-filter_complex",
-                f"[0:v]{sub_filter}[v];[1:a]volume=0.12[m];"
-                "[0:a][m]amix=inputs=2:duration=first:normalize=0[a]",
-                "-map", "[v]", "-map", "[a]"]
+        # Музыка: тек дыбыс қайта кодталады, бейне көшіріледі
+        _run(["ffmpeg", "-y", "-i", "joined.mp4", "-stream_loop", "-1", "-i", str(music.resolve()),
+              "-filter_complex", "[1:a]volume=0.12[m];[0:a][m]amix=inputs=2:duration=first:normalize=0[a]",
+              "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+              "-movflags", "+faststart", "final.mp4"], cwd=workdir)
     else:
-        cmd += ["-vf", sub_filter]
-    total = sum(sc["duration"] for sc in scenes)
-    crf = "20" if total < 600 else "24"  # 10 минуттан ұзын видео — файлы жеңілірек
-    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf,
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "final.mp4"]
-    _run(cmd, cwd=workdir)
+        _run(["ffmpeg", "-y", "-i", "joined.mp4", "-c", "copy", "-movflags", "+faststart",
+              "final.mp4"], cwd=workdir)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(workdir / "final.mp4"), out_path)
