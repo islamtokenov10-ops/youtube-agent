@@ -82,14 +82,26 @@ def main() -> None:
         (workdir / "script.json").write_text(
             json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # 5. YouTube
+    # 5. Обложка
+    thumb = None
+    try:
+        from agent.thumbnail import make_thumbnail
+        thumb = make_thumbnail(video, script["title"], workdir / "thumbnail.jpg")
+        print(f"🖼️  Обложка дайын: {thumb}")
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! Обложка жасалмады: {e}")
+
+    # 6. YouTube
     if args.upload:
-        from agent.uploader import upload
+        from agent.uploader import set_thumbnail, upload
         print("📤 YouTube-қа жүктелуде")
         url = upload(video, script["title"], script["description"], script["tags"],
                      privacy=args.privacy, shorts=args.format == "shorts")
         print(f"✅ Жүктелді: {url}")
         _summary(f"### ✅ YouTube-қа жүктелді\n{url}\n")
+        if thumb and args.format != "shorts":  # Shorts-қа API арқылы обложка қойылмайды
+            if set_thumbnail(url, thumb):
+                print("✅ Обложка қойылды")
 
     _summary(f"### 🎬 {script['title']}\n\n" + "\n\n".join(
         f"{i + 1}. {s['text']}" for i, s in enumerate(script["scenes"])) + "\n")
