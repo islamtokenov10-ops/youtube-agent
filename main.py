@@ -1,0 +1,80 @@
+"""YouTube агент: тақырып → сценарий → дауыс → видео → YouTube.
+
+Мысалдар:
+  python main.py "Алматының тарихы"
+  python main.py "Қара тесік деген не?" --format long --upload --privacy unlisted
+  python main.py --script output/xxx/script.json --upload
+"""
+import argparse
+import json
+import re
+import time
+from pathlib import Path
+
+from agent.config import FORMATS, settings
+
+
+def slugify(text: str) -> str:
+    s = re.sub(r"[^\w\s-]", "", text.lower(), flags=re.U)
+    return re.sub(r"[\s_-]+", "-", s).strip("-")[:50] or "video"
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="ЖИ YouTube агенті")
+    p.add_argument("topic", nargs="?", help="видео тақырыбы")
+    p.add_argument("--script", type=Path, help="дайын script.json (Claude-ды шақырмау)")
+    p.add_argument("--lang", default="kk", choices=["kk", "ru", "en"])
+    p.add_argument("--format", default="shorts", choices=list(FORMATS))
+    p.add_argument("--scenes", type=int, help="сахна саны")
+    p.add_argument("--upload", action="store_true", help="YouTube-қа жүктеу")
+    p.add_argument("--privacy", default="private", choices=["private", "unlisted", "public"])
+    args = p.parse_args()
+
+    if not args.topic and not args.script:
+        p.error("тақырып немесе --script керек")
+
+    size = FORMATS[args.format]
+
+    # 1. Сценарий
+    if args.script:
+        script = json.loads(args.script.read_text(encoding="utf-8"))
+        workdir = args.script.parent
+    else:
+        from agent.script_writer import write_script
+        print(f"✍️  Сценарий жазылуда: {args.topic}")
+        script = write_script(args.topic, args.lang, args.format, args.scenes)
+        workdir = settings.output_dir / f"{time.strftime('%Y%m%d-%H%M')}-{slugify(args.topic)}"
+        workdir.mkdir(parents=True, exist_ok=True)
+        (workdir / "script.json").write_text(
+            json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"   Атауы: {script['title']}  ({len(script['scenes'])} сахна)")
+
+    # 2–3. Дауыс + бейнелер
+    from agent.tts import synthesize
+    from agent.visuals import fetch_clip
+
+    used: set[int] = set()
+    scenes = []
+    print("🎙️  Дауыс пен бейнелер дайындалуда")
+    for i, sc in enumerate(script["scenes"]):
+        audio = synthesize(sc["text"], workdir / "audio" / f"{i:02d}.mp3", args.lang)
+        clip = fetch_clip(sc.get("visual", ""), workdir / "clips" / f"{i:02d}.mp4", size, used)
+        scenes.append({"text": sc["text"], "audio": audio, "clip": clip})
+
+    # 4. Видео
+    from agent.video import build_video
+    print("🎬 Видео құрастырылуда")
+    video = build_video(scenes, size, workdir / "video.mp4", workdir / "build")
+    print(f"✅ Видео дайын: {video}")
+
+    # 5. YouTube
+    if args.upload:
+        from agent.uploader import upload
+        print("📤 YouTube-қа жүктелуде")
+        url = upload(video, script["title"], script["description"], script["tags"],
+                     privacy=args.privacy, shorts=args.format == "shorts")
+        print(f"✅ Жүктелді: {url}")
+
+
+if __name__ == "__main__":
+    main()
