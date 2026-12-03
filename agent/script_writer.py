@@ -1,8 +1,11 @@
-"""1-қадам: Claude арқылы сценарий жазу."""
+"""1-қадам: сценарий жазу.
+
+GEMINI_API_KEY болса — Google Gemini (тегін), болмаса — Claude.
+"""
 import json
 import re
 
-import anthropic
+import requests
 
 from .config import settings
 
@@ -35,8 +38,8 @@ PROMPT = """Сен YouTube-қа арналған видео сценарийін
 
 
 def write_script(topic: str, lang: str = "kk", fmt: str = "shorts", scenes: int | None = None) -> dict:
-    if not settings.anthropic_api_key:
-        raise RuntimeError("ANTHROPIC_API_KEY .env файлында көрсетілмеген")
+    if not (settings.gemini_api_key or settings.anthropic_api_key):
+        raise RuntimeError("GEMINI_API_KEY немесе ANTHROPIC_API_KEY көрсетілмеген")
 
     scenes = scenes or (6 if fmt == "shorts" else 14)
     fmt_desc = (
@@ -45,20 +48,39 @@ def write_script(topic: str, lang: str = "kk", fmt: str = "shorts", scenes: int 
         else "кәдімгі YouTube видео, 16:9, ұзақтығы 3–5 минут"
     )
 
+    prompt = PROMPT.format(topic=topic, lang_name=LANG_NAMES.get(lang, lang),
+                           fmt_desc=fmt_desc, scenes=scenes)
+    text = _gemini(prompt) if settings.gemini_api_key else _claude(prompt)
+    return parse_script(text)
+
+
+def _gemini(prompt: str) -> str:
+    url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
+           f"{settings.gemini_model}:generateContent")
+    r = requests.post(
+        url,
+        headers={"x-goog-api-key": settings.gemini_api_key},
+        json={
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json"},
+        },
+        timeout=180,
+    )
+    if r.status_code != 200:
+        raise RuntimeError(f"Gemini қатесі {r.status_code}: {r.text[:500]}")
+    parts = r.json()["candidates"][0]["content"]["parts"]
+    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+
+
+def _claude(prompt: str) -> str:
+    import anthropic
+
     client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
     msg = client.messages.create(
-        model=settings.claude_model,
-        max_tokens=4000,
-        messages=[{
-            "role": "user",
-            "content": PROMPT.format(
-                topic=topic, lang_name=LANG_NAMES.get(lang, lang),
-                fmt_desc=fmt_desc, scenes=scenes,
-            ),
-        }],
+        model=settings.claude_model, max_tokens=4000,
+        messages=[{"role": "user", "content": prompt}],
     )
-    text = "".join(b.text for b in msg.content if b.type == "text")
-    return parse_script(text)
+    return "".join(b.text for b in msg.content if b.type == "text")
 
 
 def parse_script(text: str) -> dict:

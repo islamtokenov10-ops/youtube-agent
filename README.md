@@ -2,7 +2,7 @@
 
 ЖИ YouTube агенті. Бір тақырыптан бастап мына қадамдарды өзі орындайды:
 
-1. ✍️ **Сценарий** жазады (Claude API)
+1. ✍️ **Сценарий** жазады (тегін Google Gemini немесе Claude API)
 2. 🎙️ **Дауыс** береді (тегін Microsoft edge-tts немесе ElevenLabs)
 3. 🎞️ Әр сахнаға **бейне** табады (Pexels, тегін)
 4. 🎬 **Видео** құрастырады: бейне, дауыс, субтитр, фондық музыка (ffmpeg)
@@ -19,7 +19,7 @@ Shorts (9:16) және кәдімгі (16:9) форматтарын жасай �
 
 | Secret атауы | Міндетті ме |
 |---|---|
-| `ANTHROPIC_API_KEY` | иә |
+| `GEMINI_API_KEY` (тегін, https://aistudio.google.com/apikey) **немесе** `ANTHROPIC_API_KEY` | иә, біреуі |
 | `PEXELS_API_KEY` | ұсынылады (бос болса фон түсті болады) |
 | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN` | YouTube-қа жүктеу үшін ғана |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | міндетті емес |
@@ -63,7 +63,8 @@ cp .env.example .env               # кейін .env ішіне кілттерд
 
 | Кілт | Не үшін | Қайдан алуға болады |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | сценарий жазу (**міндетті**) | https://console.anthropic.com |
+| `GEMINI_API_KEY` | сценарий жазу, тегін (**бұл немесе Anthropic кілті міндетті**) | https://aistudio.google.com/apikey |
+| `ANTHROPIC_API_KEY` | сценарий жазу, Claude арқылы (ақылы) | https://console.anthropic.com |
 | `PEXELS_API_KEY` | тегін бейнелер (жоқ болса түсті фон қойылады) | https://www.pexels.com/api/ |
 | `ELEVENLABS_API_KEY` + `ELEVENLABS_VOICE_ID` | сапалы дауыс (жоқ болса тегін edge-tts) | https://elevenlabs.io |
 | `MUSIC_FILE` | фондық музыка (mp3 файлының жолы) | YouTube Audio Library |
