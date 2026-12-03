@@ -4,6 +4,7 @@ GEMINI_API_KEY болса — Google Gemini (тегін), болмаса — Cla
 """
 import json
 import re
+import time
 
 import requests
 
@@ -54,22 +55,43 @@ def write_script(topic: str, lang: str = "kk", fmt: str = "shorts", scenes: int 
     return parse_script(text)
 
 
+GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"]
+RETRY_CODES = {429, 500, 502, 503, 504}
+
+
 def _gemini(prompt: str) -> str:
-    url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-           f"{settings.gemini_model}:generateContent")
-    r = requests.post(
-        url,
-        headers={"x-goog-api-key": settings.gemini_api_key},
-        json={
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json"},
-        },
-        timeout=180,
-    )
-    if r.status_code != 200:
-        raise RuntimeError(f"Gemini қатесі {r.status_code}: {r.text[:500]}")
-    parts = r.json()["candidates"][0]["content"]["parts"]
-    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    """Gemini-ді шақыру. Сервер бос болмаса, күтіп қайталайды, сосын басқа модельге ауысады."""
+    models = [settings.gemini_model] + [m for m in GEMINI_FALLBACKS if m != settings.gemini_model]
+    last_error = ""
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        for attempt, wait in enumerate([0, 10, 30]):
+            if wait:
+                print(f"  … {model} бос емес, {wait} с күтеміз ({attempt + 1}/3)")
+                time.sleep(wait)
+            try:
+                r = requests.post(
+                    url,
+                    headers={"x-goog-api-key": settings.gemini_api_key},
+                    json={
+                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                        "generationConfig": {"responseMimeType": "application/json"},
+                    },
+                    timeout=180,
+                )
+            except requests.RequestException as e:
+                last_error = str(e)
+                continue
+            if r.status_code == 200:
+                parts = r.json()["candidates"][0]["content"]["parts"]
+                return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+            last_error = f"{model} {r.status_code}: {r.text[:300]}"
+            if r.status_code == 404:
+                break  # бұл модель жоқ — келесісіне өтеміз
+            if r.status_code not in RETRY_CODES:
+                raise RuntimeError(f"Gemini қатесі {last_error}")
+        print(f"  ! {model} жауап бермеді, келесі модельге ауысамыз")
+    raise RuntimeError(f"Gemini қазір қолжетімсіз, кейінірек қайталаңыз. Соңғы қате: {last_error}")
 
 
 def _claude(prompt: str) -> str:
