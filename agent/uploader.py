@@ -69,8 +69,9 @@ def upload(video: Path, title: str, description: str, tags: list[str],
     response = None
     while response is None:
         status, response = req.next_chunk()
-        if status:
-            print(f"  жүктелуде: {int(status.progress() * 100)}%")
+        if status and int(status.progress() * 100) // 10 != getattr(upload, "_last", -1):
+            upload._last = int(status.progress() * 100) // 10
+            print(f"  жүктелуде: {upload._last * 10}%")
     return f"https://youtu.be/{response['id']}"
 
 

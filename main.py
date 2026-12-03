@@ -81,7 +81,8 @@ def main() -> None:
                 print(f"  ! дауыс қатесі ({e}), қайталаймыз")
                 time.sleep(5)
         with lock:  # Pixabay лимиті мен «used» тізімі үшін клиптерді кезекпен іздейміз
-            clip = fetch_clip(sc.get("visual", ""), workdir / "clips" / f"{i:03d}.mp4", size, used)
+            clip = fetch_clip(sc.get("visual", ""), workdir / "clips" / f"{i:03d}.mp4", size, used,
+                              script.get("visual_context", ""))
         return {"text": sc["text"], "audio": audio, "clip": clip, "chapter": sc.get("chapter")}
 
     with ThreadPoolExecutor(max_workers=4) as ex:

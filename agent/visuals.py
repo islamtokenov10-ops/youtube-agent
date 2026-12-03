@@ -12,11 +12,27 @@ from .config import settings
 API = "https://api.pexels.com/videos/search"
 
 
-def fetch_clip(query: str, out_path: Path, size: tuple[int, int], used: set) -> Path | None:
+def fetch_clip(query: str, out_path: Path, size: tuple[int, int], used: set,
+               context: str = "") -> Path | None:
+    """Алдымен нақты сұраныс, табылмаса — сұраныстың қысқа нұсқасы + видеоның жалпы контексті."""
     if not query:
         return None
-    return (_pexels(query, out_path, size, used)
-            or _pixabay(query, out_path, size, used))
+    words = query.split()
+    attempts = [query]
+    if context:
+        attempts.append(" ".join(words[:2] + context.split()[:2]))
+        attempts.append(context)
+    attempts.append(" ".join(words[:2]))
+    seen = set()
+    for q in attempts:
+        q = q.strip()
+        if not q or q in seen:
+            continue
+        seen.add(q)
+        found = _pexels(q, out_path, size, used) or _pixabay(q, out_path, size, used)
+        if found:
+            return found
+    return None
 
 
 _last_call = 0.0
