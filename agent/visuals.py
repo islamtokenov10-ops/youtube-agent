@@ -1,4 +1,4 @@
-"""3-қадам: әр сахнаға Pexels-тен тегін бейне табу.
+"""3-қадам: әр сахнаға тегін бейне табу (Pexels немесе Pixabay).
 
 Кілт жоқ болса немесе ештеңе табылмаса — None (видеода түсті фон болады).
 """
@@ -11,8 +11,43 @@ from .config import settings
 API = "https://api.pexels.com/videos/search"
 
 
-def fetch_clip(query: str, out_path: Path, size: tuple[int, int], used: set[int]) -> Path | None:
-    if not settings.pexels_api_key or not query:
+def fetch_clip(query: str, out_path: Path, size: tuple[int, int], used: set) -> Path | None:
+    if not query:
+        return None
+    return (_pexels(query, out_path, size, used)
+            or _pixabay(query, out_path, size, used))
+
+
+def _pixabay(query: str, out_path: Path, size: tuple[int, int], used: set) -> Path | None:
+    if not settings.pixabay_api_key:
+        return None
+    try:
+        r = requests.get(
+            "https://pixabay.com/api/videos/",
+            params={"key": settings.pixabay_api_key, "q": query[:100],
+                    "video_type": "film", "safesearch": "true", "per_page": 10},
+            timeout=30,
+        )
+        r.raise_for_status()
+        for hit in r.json().get("hits", []):
+            vid = f"pixabay-{hit['id']}"
+            if vid in used:
+                continue
+            files = hit.get("videos", {})
+            file = next((files[k] for k in ("large", "medium", "small")
+                         if files.get(k, {}).get("url")), None)
+            if not file:
+                continue
+            used.add(vid)
+            _download(file["url"], out_path)
+            return out_path
+    except requests.RequestException as e:
+        print(f"  ! Pixabay қатесі ({query}): {e}")
+    return None
+
+
+def _pexels(query: str, out_path: Path, size: tuple[int, int], used: set) -> Path | None:
+    if not settings.pexels_api_key:
         return None
     w, h = size
     orientation = "portrait" if h > w else "landscape"
