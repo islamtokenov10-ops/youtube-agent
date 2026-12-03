@@ -35,6 +35,7 @@ class Settings:
 
     pexels_api_key: str = os.getenv("PEXELS_API_KEY", "")
     pixabay_api_key: str = os.getenv("PIXABAY_API_KEY", "")
+    light_clips: bool = False  # ұзын видеода жеңілірек (720p) клиптер жүктеу
 
     youtube_client_secret: Path = ROOT / os.getenv("YOUTUBE_CLIENT_SECRET", "client_secret.json")
     youtube_token: Path = ROOT / os.getenv("YOUTUBE_TOKEN", "token.json")

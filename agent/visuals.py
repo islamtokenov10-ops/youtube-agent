@@ -2,6 +2,7 @@
 
 Кілт жоқ болса немесе ештеңе табылмаса — None (видеода түсті фон болады).
 """
+import time
 from pathlib import Path
 
 import requests
@@ -18,9 +19,17 @@ def fetch_clip(query: str, out_path: Path, size: tuple[int, int], used: set) -> 
             or _pixabay(query, out_path, size, used))
 
 
+_last_call = 0.0
+
+
 def _pixabay(query: str, out_path: Path, size: tuple[int, int], used: set) -> Path | None:
+    global _last_call
     if not settings.pixabay_api_key:
         return None
+    wait = 0.7 - (time.time() - _last_call)  # Pixabay: минутына 100 сұраныстан аспау
+    if wait > 0:
+        time.sleep(wait)
+    _last_call = time.time()
     try:
         r = requests.get(
             "https://pixabay.com/api/videos/",
@@ -34,7 +43,8 @@ def _pixabay(query: str, out_path: Path, size: tuple[int, int], used: set) -> Pa
             if vid in used or _is_green_screen(hit.get("tags", "")):
                 continue
             files = hit.get("videos", {})
-            file = next((files[k] for k in ("large", "medium", "small")
+            order = ("medium", "large", "small") if settings.light_clips else ("large", "medium", "small")
+            file = next((files[k] for k in order
                          if files.get(k, {}).get("url")), None)
             if not file:
                 continue

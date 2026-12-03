@@ -12,9 +12,9 @@ on:
         options: [shorts, long]
         default: shorts
       duration:
-        description: "Ұзақтығы (секунд). Shorts: 60-қа дейін"
+        description: "Ұзақтығы, секунд (60=1 мин, 1800=30 мин, 2400=40 мин)"
         type: choice
-        options: ["30", "45", "60", "90", "180", "300", "600"]
+        options: ["30", "45", "60", "90", "180", "300", "600", "1200", "1800", "2400"]
         default: "45"
       lang:
         description: "Тіл"
@@ -38,7 +38,7 @@ permissions:
 jobs:
   make-video:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 

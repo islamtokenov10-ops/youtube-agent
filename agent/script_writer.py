@@ -40,6 +40,46 @@ PROMPT = """Сен YouTube-қа арналған видео сценарийін
 
 
 WORDS_PER_SECOND = 2.0  # диктордың орташа сөйлеу жылдамдығы
+LONG_THRESHOLD = 600    # 10 минуттан ұзын видео тараулап жазылады
+CHAPTER_SECONDS = 300   # бір тарау ≈ 5 минут
+LONG_SCENE_SECONDS = 15 # ұзын видеода бір сахна ≈ 15 секунд
+
+OUTLINE_PROMPT = """Сен YouTube-қа арналған ұзын деректі видеоның сценаристісің.
+
+Тақырып: {topic}
+Тіл: {lang_name} тілі
+Формат: {fmt_desc}
+Жалпы ұзақтығы: шамамен {minutes} минут
+Тарау саны: дәл {chapters}
+
+Видеоның жоспарын құр: әр тараудың атауы және онда не айтылатыны (2–3 сөйлем).
+Тараулар бір-бірін қайталамасын, логикалық ретпен жүрсін. Фактілерді ойдан шығарма.
+
+Тек JSON қайтар:
+{{
+  "title": "видео атауы (100 таңбадан аспасын)",
+  "description": "YouTube сипаттамасы, 3–5 сөйлем + хэштегтер",
+  "tags": ["тег1", "тег2"],
+  "chapters": [{{"title": "тарау атауы", "summary": "мазмұны"}}]
+}}"""
+
+CHAPTER_PROMPT = """Сен YouTube-қа арналған ұзын деректі видеоның сценаристісің.
+
+Видео: {title}
+Тіл: {lang_name} тілі
+Бүкіл видеоның жоспары:
+{outline}
+
+Қазір {n}-тарауды жаз: «{chapter_title}» — {chapter_summary}
+{position}
+Талаптар:
+- Тараудың диктор мәтіні барлығы {words} сөз шамасында (≈5 минут), {scenes} сахнаға бөлінсін.
+- Әр сахнаның мәтіні 2–4 сөйлем, ауызша айтуға ыңғайлы, табиғи {lang_name} тілінде (калькасыз).
+- Басқа тараулардың мазмұнын қайталама. Фактілерді ойдан шығарма.
+- Әр сахнаға стоктан бейне іздеуге арналған ҚЫСҚА АҒЫЛШЫНША сұраныс бер (2–4 сөз), әр сахнада әртүрлі.
+{previous}
+Тек JSON қайтар:
+{{"scenes": [{{"text": "диктор мәтіні", "visual": "english stock footage query"}}]}}"""
 
 
 def write_script(topic: str, lang: str = "kk", fmt: str = "shorts",
@@ -55,11 +95,13 @@ def write_script(topic: str, lang: str = "kk", fmt: str = "shorts",
     duration_desc = (f"{duration} секунд" if duration < 90
                      else f"{duration // 60} минут {duration % 60} секунд".replace(" 0 секунд", ""))
 
+    if duration > LONG_THRESHOLD:
+        return _write_long(topic, lang, fmt_desc, duration)
+
     prompt = PROMPT.format(topic=topic, lang_name=LANG_NAMES.get(lang, lang),
                            fmt_desc=fmt_desc, scenes=scenes, duration_desc=duration_desc,
                            words=round(duration * WORDS_PER_SECOND))
-    text = _gemini(prompt) if settings.gemini_api_key else _claude(prompt)
-    return parse_script(text)
+    return parse_script(_ask(prompt))
 
 
 GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"]
@@ -112,11 +154,59 @@ def _claude(prompt: str) -> str:
     return "".join(b.text for b in msg.content if b.type == "text")
 
 
-def parse_script(text: str) -> dict:
+def _ask(prompt: str) -> str:
+    return _gemini(prompt) if settings.gemini_api_key else _claude(prompt)
+
+
+def _write_long(topic: str, lang: str, fmt_desc: str, duration: int) -> dict:
+    """Ұзын видео: алдымен жоспар, сосын әр тарау бөлек жазылады."""
+    lang_name = LANG_NAMES.get(lang, lang)
+    chapters_n = max(2, round(duration / CHAPTER_SECONDS))
+    print(f"  • жоспар жазылуда ({chapters_n} тарау)")
+    plan = _parse_json(_ask(OUTLINE_PROMPT.format(
+        topic=topic, lang_name=lang_name, fmt_desc=fmt_desc,
+        minutes=round(duration / 60), chapters=chapters_n)))
+    chapters = plan.get("chapters") or []
+    if not chapters:
+        raise ValueError("Жоспарда тарау жоқ")
+    outline = "\n".join(f"{i + 1}. {c.get('title', '')} — {c.get('summary', '')}"
+                         for i, c in enumerate(chapters))
+
+    per_chapter = duration / len(chapters)
+    scenes_all: list[dict] = []
+    for i, ch in enumerate(chapters):
+        print(f"  • {i + 1}/{len(chapters)}-тарау: {ch.get('title', '')}")
+        if i == 0:
+            position = "Бұл — бірінші тарау: көрерменді алғашқы 10 секундта ұстап қалатын мықты «hook»-пен баста."
+        elif i == len(chapters) - 1:
+            position = "Бұл — соңғы тарау: қорытынды жаса да, соңғы сахнада жазылуға / пікір қалдыруға шақыр."
+        else:
+            position = "Бұл — ортаңғы тарау: сәлемдеспе, қорытынды жасама, алдыңғы тараудан жалғастыр."
+        previous = ""
+        if scenes_all:
+            last = " ".join(sc["text"] for sc in scenes_all[-2:])
+            previous = f"- Алдыңғы тарау мына сөздермен аяқталды: «{last}». Сол жерден жалғастыр.\n"
+        data = _parse_json(_ask(CHAPTER_PROMPT.format(
+            title=plan.get("title", topic), lang_name=lang_name, outline=outline, n=i + 1,
+            chapter_title=ch.get("title", ""), chapter_summary=ch.get("summary", ""),
+            position=position, words=round(per_chapter * WORDS_PER_SECOND),
+            scenes=max(4, round(per_chapter / LONG_SCENE_SECONDS)), previous=previous)))
+        scenes_all.extend(dict(sc, chapter=i) for sc in data.get("scenes", []) if sc.get("text"))
+
+    plan["scenes"] = scenes_all
+    plan["chapters"] = [c.get("title", f"{i + 1}-тарау") for i, c in enumerate(chapters)]
+    return parse_script(json.dumps(plan, ensure_ascii=False))
+
+
+def _parse_json(text: str) -> dict:
     match = re.search(r"\{.*\}", text, re.S)
     if not match:
-        raise ValueError(f"Claude жауабынан JSON табылмады:\n{text[:500]}")
-    data = json.loads(match.group(0))
+        raise ValueError(f"Жауаптан JSON табылмады:\n{text[:500]}")
+    return json.loads(match.group(0))
+
+
+def parse_script(text: str) -> dict:
+    data = _parse_json(text)
     if not data.get("scenes"):
         raise ValueError("Сценарийде сахна жоқ")
     data["title"] = data.get("title", "Видео")[:100]
