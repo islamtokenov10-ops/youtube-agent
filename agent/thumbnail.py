@@ -77,8 +77,9 @@ def _cover(img: Image.Image) -> Image.Image:
 
 def make_thumbnail(video: Path, title: str, out: Path) -> Path:
     workdir = out.parent
-    clean = workdir / "build" / "joined.mp4"  # субтитр қосылмаған нұсқа
-    img = _cover(_best_frame(clean if clean.exists() else video, workdir))
+    clips = sorted((workdir / "clips").glob("*.mp4"))  # субтитрсіз бастапқы клиптер
+    candidates = [_best_frame(c, workdir) for c in clips[:6]] if clips else [_best_frame(video, workdir)]
+    img = _cover(max(candidates, key=lambda im: ImageStat.Stat(im.convert("L")).stddev[0]))
     img = ImageEnhance.Color(img).enhance(1.35)
     img = ImageEnhance.Contrast(img).enhance(1.15)
 
