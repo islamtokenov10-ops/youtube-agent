@@ -1,0 +1,9 @@
+{
+  "name": "youtube-agent",
+  "version": "1.0.0",
+  "description": "A practical YouTube creator toolkit with 11 focused skills and lightweight Python quality checks.",
+  "author": {
+    "name": "YouTube Agent"
+  },
+  "license": "MIT"
+}
