@@ -7,6 +7,7 @@
 """
 import argparse
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -74,6 +75,18 @@ def main() -> None:
         url = upload(video, script["title"], script["description"], script["tags"],
                      privacy=args.privacy, shorts=args.format == "shorts")
         print(f"✅ Жүктелді: {url}")
+        _summary(f"### ✅ YouTube-қа жүктелді\n{url}\n")
+
+    _summary(f"### 🎬 {script['title']}\n\n" + "\n\n".join(
+        f"{i + 1}. {s['text']}" for i, s in enumerate(script["scenes"])) + "\n")
+
+
+def _summary(text: str) -> None:
+    """GitHub Actions бетінде нәтижені көрсету."""
+    path = os.getenv("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
 
 
 if __name__ == "__main__":

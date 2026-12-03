@@ -1,4 +1,5 @@
 """5-қадам: YouTube Data API v3 арқылы видеоны жүктеу."""
+import os
 from pathlib import Path
 
 from google.auth.transport.requests import Request
@@ -13,6 +14,17 @@ SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
 
 def _credentials() -> Credentials:
+    # Бұлтта (GitHub Actions) іске қосылғанда: кілттер ортаның айнымалыларынан алынады
+    refresh = os.getenv("YOUTUBE_REFRESH_TOKEN")
+    if refresh:
+        creds = Credentials(
+            None, refresh_token=refresh, token_uri="https://oauth2.googleapis.com/token",
+            client_id=os.environ["YOUTUBE_CLIENT_ID"],
+            client_secret=os.environ["YOUTUBE_CLIENT_SECRET_VALUE"], scopes=SCOPES,
+        )
+        creds.refresh(Request())
+        return creds
+
     creds = None
     if settings.youtube_token.exists():
         creds = Credentials.from_authorized_user_file(str(settings.youtube_token), SCOPES)

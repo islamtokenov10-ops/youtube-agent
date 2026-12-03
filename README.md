@@ -10,7 +10,40 @@
 
 Shorts (9:16) және кәдімгі (16:9) форматтарын жасай алады. Қазақ, орыс және ағылшын тілдерін қолдайды.
 
-## Орнату
+## 📱 Тек телефонмен қолдану (GitHub Actions)
+
+Компьютер керек емес. Видеоны GitHub-тың серверлері тегін жасайды.
+
+### 1. Кілттерді GitHub-қа енгізу (бір рет)
+Репозиторийдің **Settings → Secrets and variables → Actions → New repository secret** бөліміне кіріп, мына кілттерді қосыңыз:
+
+| Secret атауы | Міндетті ме |
+|---|---|
+| `ANTHROPIC_API_KEY` | иә |
+| `PEXELS_API_KEY` | ұсынылады (бос болса фон түсті болады) |
+| `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN` | YouTube-қа жүктеу үшін ғана |
+| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | міндетті емес |
+
+> Телефонда Settings мәзірі көрінбесе, браузер мәзірінен **«Компьютерлік нұсқа» (Desktop site)** режимін қосыңыз.
+
+### 2. YouTube кілттерін телефоннан алу
+1. https://console.cloud.google.com сайтында жоба ашыңыз да, **YouTube Data API v3**-ті қосыңыз (Enable).
+2. **OAuth consent screen** бөлімінде *External* түрін таңдаңыз да, өз Gmail-іңізді **Test users** тізіміне қосыңыз. Кейін **Publish app** батырмасын басып, қолданбаны **In production** күйіне ауыстырыңыз. Әйтпесе кілт 7 күннен кейін істен шығады.
+3. **Credentials → Create credentials → OAuth client ID** жолымен кіріп, түрін **Web application** етіп таңдаңыз. **Authorized redirect URIs** өрісіне мынаны жазыңыз:
+   `https://developers.google.com/oauthplayground`
+   Шыққан **Client ID** мен **Client secret**-ті көшіріп алыңыз.
+4. https://developers.google.com/oauthplayground сайтын ашыңыз. ⚙️ белгісін басып, **Use your own OAuth credentials** дегенді белгілеңіз де, Client ID мен secret-ті қойыңыз.
+5. Сол жақтағы өріске `https://www.googleapis.com/auth/youtube.upload` деп жазып, **Authorize APIs** батырмасын басыңыз. Аккаунтыңызды таңдаңыз да, рұқсат беріңіз. «Google hasn't verified this app» деген ескерту шықса, **Advanced → Go to ...** дегенді басыңыз.
+6. **Exchange authorization code for tokens** батырмасын басып, шыққан **Refresh token**-ді көшіріп алыңыз.
+7. Үшеуін де 1-қадамдағыдай Secrets-ке қосыңыз.
+
+### 3. Видео жасау
+1. Репозиторийде **Actions** бөліміне кіріп, сол жақтан **Видео жасау** дегенді таңдаңыз.
+2. **Run workflow** батырмасын басыңыз да, тақырыпты жазыңыз. YouTube-қа бірден жүктеу керек болса, **YouTube-қа жүктеу** құсбелгісін қойыңыз.
+3. Жасыл **Run workflow** батырмасын басыңыз. 3–6 минуттан кейін видео дайын болады.
+4. Іске қосылған жұмысты ашыңыз да, төмендегі **Artifacts → video** сілтемесінен видеоны жүктеп алыңыз. Видео YouTube-қа жүктелсе, оның сілтемесі сол беттің жоғарғы жағында көрсетіледі.
+
+## Орнату (компьютерде)
 
 ```bash
 git clone https://github.com/islamtokenov10-ops/youtube-agent.git

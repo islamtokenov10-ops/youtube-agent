@@ -1,0 +1,71 @@
+name: Видео жасау
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Видео тақырыбы"
+        required: true
+      format:
+        description: "Формат"
+        type: choice
+        options: [shorts, long]
+        default: shorts
+      lang:
+        description: "Тіл"
+        type: choice
+        options: [kk, ru, en]
+        default: kk
+      upload:
+        description: "YouTube-қа жүктеу"
+        type: boolean
+        default: false
+      privacy:
+        description: "YouTube-тағы көрінуі"
+        type: choice
+        options: [private, unlisted, public]
+        default: private
+
+jobs:
+  make-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: ffmpeg және шрифт орнату
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Python кітапханаларын орнату
+        run: pip install -r requirements.txt
+
+      - name: Видео жасау
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET_VALUE: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          TOPIC: ${{ inputs.topic }}
+        run: |
+          ARGS=(--format "${{ inputs.format }}" --lang "${{ inputs.lang }}" --privacy "${{ inputs.privacy }}")
+          if [ "${{ inputs.upload }}" = "true" ]; then ARGS+=(--upload); fi
+          python main.py "$TOPIC" "${ARGS[@]}"
+
+      - name: Видеоны сақтау (Artifacts)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video
+          path: |
+            output/*/video.mp4
+            output/*/script.json
+          if-no-files-found: ignore
+          retention-days: 14
